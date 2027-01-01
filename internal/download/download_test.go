@@ -200,6 +200,67 @@ func TestQBittorrentLogin(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("LoginWithCredentials_NoContent", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v2/auth/login":
+				assert.Equal(t, http.MethodPost, r.Method)
+				http.SetCookie(w, &http.Cookie{
+					Name:  "QBT_SID_8080",
+					Value: "test-session",
+					Path:  "/",
+				})
+				w.WriteHeader(http.StatusNoContent)
+			case "/api/v2/torrents/info":
+				cookie, err := r.Cookie("QBT_SID_8080")
+				if err != nil || cookie.Value != "test-session" {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte("[]"))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer server.Close()
+
+		cfg := config.DownloaderConfig{
+			URL:      server.URL,
+			Username: "admin",
+			Password: "password",
+		}
+
+		dl := download.NewQBittorrent("seedbox", cfg)
+		require.NoError(t, dl.Connect(t.Context()))
+
+		downloads, err := dl.ListDownloads(t.Context(), nil)
+		require.NoError(t, err)
+		assert.Empty(t, downloads)
+	})
+
+	t.Run("LoginWithCredentials_HTTPFailure", func(t *testing.T) {
+		for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+			t.Run(http.StatusText(status), func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(status)
+				}))
+				defer server.Close()
+
+				cfg := config.DownloaderConfig{
+					URL:      server.URL,
+					Username: "admin",
+					Password: "wrongpassword",
+				}
+
+				dl := download.NewQBittorrent("seedbox", cfg)
+				err := dl.Connect(t.Context())
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "login failed")
+			})
+		}
+	})
+
 	t.Run("LoginWithCredentials_Failure", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/api/v2/auth/login" {
