@@ -173,7 +173,7 @@ func (c *qbittorrentClient) login(ctx context.Context) error {
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || string(body) != "Ok." {
+	if resp.StatusCode != http.StatusNoContent && (resp.StatusCode != http.StatusOK || string(body) != "Ok.") {
 		return fmt.Errorf("login failed: %s", string(body))
 	}
 
